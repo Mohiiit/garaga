@@ -167,16 +167,6 @@ function isLikeNone(x) {
     return x === undefined || x === null;
 }
 
-function passArrayJsValueToWasm0(array, malloc) {
-    const ptr = malloc(array.length * 4, 4) >>> 0;
-    for (let i = 0; i < array.length; i++) {
-        const add = addToExternrefTable0(array[i]);
-        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
-    }
-    WASM_VECTOR_LEN = array.length;
-    return ptr;
-}
-
 function takeFromExternrefTable0(idx) {
     const value = wasm.__wbindgen_export_2.get(idx);
     wasm.__externref_table_dealloc(idx);
@@ -192,6 +182,49 @@ function getArrayJsValueFromWasm0(ptr, len) {
     }
     wasm.__externref_drop_slice(ptr, len);
     return result;
+}
+/**
+ * @param {any} ry_twisted
+ * @param {any} s
+ * @param {any} py_twisted
+ * @param {any} msg
+ * @param {boolean} prepend_public_key
+ * @returns {any[]}
+ */
+export function eddsa_calldata_builder(ry_twisted, s, py_twisted, msg, prepend_public_key) {
+    const ret = wasm.eddsa_calldata_builder(ry_twisted, s, py_twisted, msg, prepend_public_key);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * @param {any} proof_js
+ * @param {any} public_inputs_js
+ * @param {any} vk_js
+ * @returns {any[]}
+ */
+export function get_zk_honk_calldata(proof_js, public_inputs_js, vk_js) {
+    const ret = wasm.get_zk_honk_calldata(proof_js, public_inputs_js, vk_js);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+    const ptr = malloc(array.length * 4, 4) >>> 0;
+    for (let i = 0; i < array.length; i++) {
+        const add = addToExternrefTable0(array[i]);
+        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
+    }
+    WASM_VECTOR_LEN = array.length;
+    return ptr;
 }
 /**
  * @param {any[]} values
@@ -226,25 +259,24 @@ export function drand_tlock_encrypt_calldata_builder(values) {
 }
 
 /**
- * @param {any[]} values
- * @param {any[]} scalars
+ * @param {any} r
+ * @param {any} s
+ * @param {number} v
+ * @param {any} px
+ * @param {any} py
+ * @param {any} z
+ * @param {boolean} prepend_public_key
  * @param {number} curve_id
- * @param {boolean} include_points_and_scalars
- * @param {boolean} serialize_as_pure_felt252_array
  * @returns {any[]}
  */
-export function msm_calldata_builder(values, scalars, curve_id, include_points_and_scalars, serialize_as_pure_felt252_array) {
-    const ptr0 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayJsValueToWasm0(scalars, wasm.__wbindgen_malloc);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.msm_calldata_builder(ptr0, len0, ptr1, len1, curve_id, include_points_and_scalars, serialize_as_pure_felt252_array);
+export function ecdsa_calldata_builder(r, s, v, px, py, z, prepend_public_key, curve_id) {
+    const ret = wasm.ecdsa_calldata_builder(r, s, v, px, py, z, prepend_public_key, curve_id);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
-    var v3 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v3;
+    return v1;
 }
 
 /**
@@ -269,6 +301,38 @@ export function mpc_calldata_builder(curve_id, values1, n_fixed_g2, values2) {
 }
 
 /**
+ * @param {any} signature
+ * @param {any} expected_message
+ * @param {any} modulus
+ * @param {boolean} prepend_public_key
+ * @returns {any[]}
+ */
+export function rsa_2048_calldata_builder(signature, expected_message, modulus, prepend_public_key) {
+    const ret = wasm.rsa_2048_calldata_builder(signature, expected_message, modulus, prepend_public_key);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * @param {any} x_twisted
+ * @param {any} y_twisted
+ * @returns {any[]}
+ */
+export function to_weirstrass(x_twisted, y_twisted) {
+    const ret = wasm.to_weirstrass(x_twisted, y_twisted);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
  * @param {any} rx
  * @param {any} s
  * @param {any} e
@@ -280,62 +344,6 @@ export function mpc_calldata_builder(curve_id, values1, n_fixed_g2, values2) {
  */
 export function schnorr_calldata_builder(rx, s, e, px, py, prepend_public_key, curve_id) {
     const ret = wasm.schnorr_calldata_builder(rx, s, e, px, py, prepend_public_key, curve_id);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
- * @param {any} r
- * @param {any} s
- * @param {number} v
- * @param {any} px
- * @param {any} py
- * @param {any} z
- * @param {boolean} prepend_public_key
- * @param {number} curve_id
- * @returns {any[]}
- */
-export function ecdsa_calldata_builder(r, s, v, px, py, z, prepend_public_key, curve_id) {
-    const ret = wasm.ecdsa_calldata_builder(r, s, v, px, py, z, prepend_public_key, curve_id);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
- * @param {any} ry_twisted
- * @param {any} s
- * @param {any} py_twisted
- * @param {any} msg
- * @param {boolean} prepend_public_key
- * @returns {any[]}
- */
-export function eddsa_calldata_builder(ry_twisted, s, py_twisted, msg, prepend_public_key) {
-    const ret = wasm.eddsa_calldata_builder(ry_twisted, s, py_twisted, msg, prepend_public_key);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
- * @param {any} signature
- * @param {any} expected_message
- * @param {any} modulus
- * @param {boolean} prepend_public_key
- * @returns {any[]}
- */
-export function rsa_2048_calldata_builder(signature, expected_message, modulus, prepend_public_key) {
-    const ret = wasm.rsa_2048_calldata_builder(signature, expected_message, modulus, prepend_public_key);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -362,59 +370,12 @@ export function rsa_2048_sha256_calldata_builder(signature, message, modulus, pr
 }
 
 /**
- * @param {any} x_twisted
- * @param {any} y_twisted
- * @returns {any[]}
- */
-export function to_weirstrass(x_twisted, y_twisted) {
-    const ret = wasm.to_weirstrass(x_twisted, y_twisted);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
  * @param {any} x_weirstrass
  * @param {any} y_weirstrass
  * @returns {any[]}
  */
 export function to_twistededwards(x_weirstrass, y_weirstrass) {
     const ret = wasm.to_twistededwards(x_weirstrass, y_weirstrass);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
- * @param {any} proof_js
- * @param {any} vk_js
- * @param {any} curve_id_js
- * @returns {any[]}
- */
-export function get_groth16_calldata(proof_js, vk_js, curve_id_js) {
-    const ret = wasm.get_groth16_calldata(proof_js, vk_js, curve_id_js);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v1;
-}
-
-/**
- * @param {any} proof_js
- * @param {any} public_inputs_js
- * @param {any} vk_js
- * @returns {any[]}
- */
-export function get_zk_honk_calldata(proof_js, public_inputs_js, vk_js) {
-    const ret = wasm.get_zk_honk_calldata(proof_js, public_inputs_js, vk_js);
     if (ret[3]) {
         throw takeFromExternrefTable0(ret[2]);
     }
@@ -434,6 +395,44 @@ export function poseidon_hash(x, y) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
+}
+
+/**
+ * @param {any[]} values
+ * @param {any[]} scalars
+ * @param {number} curve_id
+ * @param {boolean} include_points_and_scalars
+ * @param {boolean} serialize_as_pure_felt252_array
+ * @returns {any[]}
+ */
+export function msm_calldata_builder(values, scalars, curve_id, include_points_and_scalars, serialize_as_pure_felt252_array) {
+    const ptr0 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passArrayJsValueToWasm0(scalars, wasm.__wbindgen_malloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.msm_calldata_builder(ptr0, len0, ptr1, len1, curve_id, include_points_and_scalars, serialize_as_pure_felt252_array);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v3 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v3;
+}
+
+/**
+ * @param {any} proof_js
+ * @param {any} vk_js
+ * @param {any} curve_id_js
+ * @returns {any[]}
+ */
+export function get_groth16_calldata(proof_js, vk_js, curve_id_js) {
+    const ret = wasm.get_groth16_calldata(proof_js, vk_js, curve_id_js);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v1 = getArrayJsValueFromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
 }
 
 async function __wbg_load(module, imports) {
