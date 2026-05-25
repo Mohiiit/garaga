@@ -13,6 +13,7 @@ from starknet_py.contract import (
 )
 
 from garaga.curves import ProofSystem
+from garaga import garaga_rs
 from garaga.hints.io import to_int
 from garaga.precompiled_circuits.zk_honk import honk_proof_from_bytes
 from garaga.starknet.cli.utils import (
@@ -170,15 +171,10 @@ def get_calldata_generic(
 
             return groth16_calldata_from_vk_and_proof(vk_obj, proof_obj)
         case ProofSystem.UltraKeccakZKHonk:
-            vk_obj = HonkVk.from_bytes(open(vk, "rb").read())
-            proof_obj = honk_proof_from_bytes(
+            return garaga_rs.get_zk_honk_calldata(
                 open(proof, "rb").read(),
                 open(public_inputs, "rb").read(),
-                vk_obj,
-                system,
-            )
-            return get_ultra_flavor_honk_calldata_from_vk_and_proof(
-                vk_obj, proof_obj, system
+                open(vk, "rb").read(),
             )
         case _:
             raise ValueError(f"Proof system {system} not supported")

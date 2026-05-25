@@ -21,12 +21,14 @@ use sha3::{Digest, Keccak256};
 pub const NUMBER_OF_SUBRELATIONS: usize = 28;
 pub const NUMBER_OF_ALPHAS: usize = NUMBER_OF_SUBRELATIONS - 1;
 pub const NUMBER_OF_ENTITIES: usize = 41;
+pub const NUMBER_OF_ENTITIES_ZK: usize = NUMBER_OF_ENTITIES + 1;
 pub const NUMBER_UNSHIFTED: usize = 36;
 pub const NUMBER_TO_BE_SHIFTED: usize = 5;
 pub const SHIFTED_COMMITMENTS_START: usize = 30;
 pub const MAX_LOG_N: usize = 23;
 pub const MAX_CIRCUIT_SIZE: usize = 1 << MAX_LOG_N;
 pub const PAIRING_POINT_OBJECT_LENGTH: usize = 16;
+pub const BB4_PAIRING_POINT_OBJECT_LENGTH: usize = 8;
 pub const CONST_PROOF_SIZE_LOG_N: usize = 28;
 
 pub const NUM_WITNESS_ENTITIES: usize = 8;
@@ -34,7 +36,10 @@ pub const NUM_ELEMENTS_COMM: usize = 2;
 pub const NUM_ELEMENTS_FR: usize = 1;
 
 /// Calculate expected proof size based on log_circuit_size
-pub fn calculate_proof_size(log_circuit_size: usize) -> usize {
+pub fn calculate_proof_size_with_pairing_object(
+    log_circuit_size: usize,
+    pairing_point_object_length: usize,
+) -> usize {
     let mut proof_size = NUM_WITNESS_ENTITIES * NUM_ELEMENTS_COMM; // 16
     proof_size += NUM_ELEMENTS_COMM * 4; // 8 (Libra concat, grand sum, quotient comms + Gemini masking)
     proof_size += log_circuit_size * ZK_BATCHED_RELATION_PARTIAL_LENGTH * NUM_ELEMENTS_FR; // sumcheck univariates
@@ -44,8 +49,13 @@ pub fn calculate_proof_size(log_circuit_size: usize) -> usize {
     proof_size += LIBRA_EVALUATIONS * NUM_ELEMENTS_FR; // 4 (libra evaluations)
     proof_size += (log_circuit_size - 1) * NUM_ELEMENTS_COMM; // Gemini Fold commitments
     proof_size += NUM_ELEMENTS_COMM * 2; // 4 (Shplonk Q and KZG W)
-    proof_size += PAIRING_POINT_OBJECT_LENGTH; // 16 (pairing inputs)
+    proof_size += pairing_point_object_length;
     proof_size
+}
+
+/// Calculate expected proof size for the legacy Garaga/BB proof layout.
+pub fn calculate_proof_size(log_circuit_size: usize) -> usize {
+    calculate_proof_size_with_pairing_object(log_circuit_size, PAIRING_POINT_OBJECT_LENGTH)
 }
 pub const ZK_BATCHED_RELATION_PARTIAL_LENGTH: usize = 9;
 pub const SUBGROUP_SIZE: usize = 256;
@@ -141,7 +151,7 @@ impl HonkVerificationKey {
             return Err(format!("Invalid log circuit size: {}", log_circuit_size));
         }
 
-        if public_inputs_size < PAIRING_POINT_OBJECT_LENGTH {
+        if public_inputs_size < BB4_PAIRING_POINT_OBJECT_LENGTH {
             return Err(format!(
                 "Invalid public inputs size: {}",
                 public_inputs_size
@@ -275,7 +285,7 @@ impl Hasher for KeccakHasher {
 
 pub struct ZKHonkProof {
     pub public_inputs: Vec<BigUint>,
-    pub pairing_point_object: [BigUint; PAIRING_POINT_OBJECT_LENGTH],
+    pub pairing_point_object: Vec<BigUint>,
     pub w1: G1PointBigUint,
     pub w2: G1PointBigUint,
     pub w3: G1PointBigUint,
@@ -305,7 +315,23 @@ impl ZKHonkProof {
         public_inputs_bytes: &[u8],
         log_circuit_size: usize,
     ) -> Result<Self, String> {
-        let expected_proof_size = calculate_proof_size(log_circuit_size);
+        let legacy_proof_size = calculate_proof_size(log_circuit_size);
+        let bb4_proof_size = calculate_proof_size_with_pairing_object(
+            log_circuit_size,
+            BB4_PAIRING_POINT_OBJECT_LENGTH,
+        );
+        let expected_proof_size = match proof_bytes.len() / 32 {
+            len if proof_bytes.len() == 32 * len && len == legacy_proof_size => legacy_proof_size,
+            len if proof_bytes.len() == 32 * len && len == bb4_proof_size => bb4_proof_size,
+            _ => {
+                return Err(format!(
+                    "Invalid proof bytes length: {} (expected {} or {})",
+                    proof_bytes.len(),
+                    32 * legacy_proof_size,
+                    32 * bb4_proof_size
+                ));
+            }
+        };
         if proof_bytes.len() != 32 * expected_proof_size {
             return Err(format!(
                 "Invalid proof bytes length: {} (expected {})",
@@ -340,29 +366,47 @@ impl ZKHonkProof {
         public_inputs: Vec<BigUint>,
         log_circuit_size: usize,
     ) -> Result<Self, String> {
-        let expected_proof_size = calculate_proof_size(log_circuit_size);
-        if values.len() != expected_proof_size {
+        let legacy_proof_size = calculate_proof_size(log_circuit_size);
+        let bb4_proof_size = calculate_proof_size_with_pairing_object(
+            log_circuit_size,
+            BB4_PAIRING_POINT_OBJECT_LENGTH,
+        );
+        let pairing_point_object_length = if values.len() == legacy_proof_size {
+            PAIRING_POINT_OBJECT_LENGTH
+        } else if values.len() == bb4_proof_size {
+            BB4_PAIRING_POINT_OBJECT_LENGTH
+        } else {
             return Err(format!(
-                "Invalid proof length: {} (expected {})",
+                "Invalid proof length: {} (expected {} or {})",
                 values.len(),
-                expected_proof_size
+                legacy_proof_size,
+                bb4_proof_size
             ));
-        }
+        };
+        let expected_proof_size =
+            calculate_proof_size_with_pairing_object(log_circuit_size, pairing_point_object_length);
 
         let mut offset = 0;
 
         // Parse pairing point object
-        let pairing_point_object: [BigUint; PAIRING_POINT_OBJECT_LENGTH] = values
-            [offset..offset + PAIRING_POINT_OBJECT_LENGTH]
-            .to_vec()
-            .try_into()
-            .unwrap();
-        offset += PAIRING_POINT_OBJECT_LENGTH;
+        let pairing_point_object = values[offset..offset + pairing_point_object_length].to_vec();
+        offset += pairing_point_object_length;
 
         fn parse_g1_proof_point(values: [BigUint; 2]) -> G1PointBigUint {
             let [x, y] = values;
             G1PointBigUint { x, y }
         }
+
+        let is_bb4_layout = pairing_point_object_length == BB4_PAIRING_POINT_OBJECT_LENGTH;
+
+        let gemini_masking_poly = if is_bb4_layout {
+            let point =
+                parse_g1_proof_point(values[offset..offset + 2].to_vec().try_into().unwrap());
+            offset += 2;
+            Some(point)
+        } else {
+            None
+        };
 
         // Parse 9 G1 points: w1, w2, w3, lookup_read_counts, lookup_read_tags, w4, lookup_inverses, z_perm, libra_commitment_0
         let mut points = vec![];
@@ -399,32 +443,68 @@ impl ZKHonkProof {
             CONST_PROOF_SIZE_LOG_N] = sumcheck_univariates.try_into().unwrap();
         offset += log_circuit_size * ZK_BATCHED_RELATION_PARTIAL_LENGTH;
 
-        // Parse sumcheck evaluations
-        let sumcheck_evaluations: [BigUint; NUMBER_OF_ENTITIES] = values
-            [offset..offset + NUMBER_OF_ENTITIES]
-            .to_vec()
-            .try_into()
-            .unwrap();
-        offset += NUMBER_OF_ENTITIES;
+        let (gemini_masking_eval, sumcheck_evaluations) = if is_bb4_layout {
+            // BB4 UltraKeccakZK prepends the Gemini masking-polynomial evaluation
+            // to the regular sumcheck evaluations.
+            let gemini_masking_eval = values[offset].clone();
+            offset += 1;
+            let sumcheck_evaluations: [BigUint; NUMBER_OF_ENTITIES] = values
+                [offset..offset + NUMBER_OF_ENTITIES]
+                .to_vec()
+                .try_into()
+                .unwrap();
+            offset += NUMBER_OF_ENTITIES;
+            (gemini_masking_eval, sumcheck_evaluations)
+        } else {
+            let sumcheck_evaluations: [BigUint; NUMBER_OF_ENTITIES] = values
+                [offset..offset + NUMBER_OF_ENTITIES]
+                .to_vec()
+                .try_into()
+                .unwrap();
+            offset += NUMBER_OF_ENTITIES;
+            (BigUint::from(0u8), sumcheck_evaluations)
+        };
 
         let libra_evaluation = values[offset].clone();
         offset += 1;
 
-        // Parse libra_commitment_1, libra_commitment_2, gemini_masking_poly
-        let mut points = vec![];
-        for i in (offset..).step_by(2).take(3) {
-            points.push(parse_g1_proof_point(
-                values[i..i + 2].to_vec().try_into().unwrap(),
-            ));
-        }
-        offset += 3 * 2;
-        let [libra_commitment_1, libra_commitment_2, gemini_masking_poly] =
-            points.try_into().unwrap();
+        let (libra_commitment_1, libra_commitment_2, gemini_masking_poly) = if is_bb4_layout {
+            let mut points = vec![];
+            for i in (offset..).step_by(2).take(2) {
+                points.push(parse_g1_proof_point(
+                    values[i..i + 2].to_vec().try_into().unwrap(),
+                ));
+            }
+            offset += 2 * 2;
+            let [libra_commitment_1, libra_commitment_2] = points.try_into().unwrap();
+            (
+                libra_commitment_1,
+                libra_commitment_2,
+                gemini_masking_poly.unwrap(),
+            )
+        } else {
+            // Parse libra_commitment_1, libra_commitment_2, gemini_masking_poly
+            let mut points = vec![];
+            for i in (offset..).step_by(2).take(3) {
+                points.push(parse_g1_proof_point(
+                    values[i..i + 2].to_vec().try_into().unwrap(),
+                ));
+            }
+            offset += 3 * 2;
+            let [libra_commitment_1, libra_commitment_2, gemini_masking_poly] =
+                points.try_into().unwrap();
+            (libra_commitment_1, libra_commitment_2, gemini_masking_poly)
+        };
 
         let libra_commitments = [libra_commitment_0, libra_commitment_1, libra_commitment_2];
 
-        let gemini_masking_eval = values[offset].clone();
-        offset += 1;
+        let gemini_masking_eval = if is_bb4_layout {
+            gemini_masking_eval
+        } else {
+            let gemini_masking_eval = values[offset].clone();
+            offset += 1;
+            gemini_masking_eval
+        };
 
         // Parse gemini fold comms
         let mut gemini_fold_comms = vec![];
@@ -525,11 +605,21 @@ impl ZKHonkTranscript {
         ),
         String,
     > {
-        if proof.public_inputs.len() != vk.public_inputs_size - PAIRING_POINT_OBJECT_LENGTH {
+        let expected_public_inputs = vk
+            .public_inputs_size
+            .checked_sub(proof.pairing_point_object.len())
+            .ok_or_else(|| {
+                format!(
+                    "Public inputs size {} is smaller than pairing object length {}",
+                    vk.public_inputs_size,
+                    proof.pairing_point_object.len()
+                )
+            })?;
+        if proof.public_inputs.len() != expected_public_inputs {
             return Err(format!(
                 "Public inputs length mismatch: proof {}, vk {}",
                 proof.public_inputs.len(),
-                vk.public_inputs_size - PAIRING_POINT_OBJECT_LENGTH
+                expected_public_inputs
             ));
         }
         Ok(compute_zk_transcript(vk, proof, KeccakHasher::new()))
@@ -889,13 +979,15 @@ fn compute_zk_transcript<T: Hasher>(
     FieldElement<Stark252PrimeField>,
     FieldElement<Stark252PrimeField>,
 ) {
-    fn split(ch: &[u8]) -> [BigUint; 2] {
+    let is_bb4_layout = proof.pairing_point_object.len() == BB4_PAIRING_POINT_OBJECT_LENGTH;
+    let challenge_split_bits = if is_bb4_layout { 127 } else { 128 };
+    let split = |ch: &[u8]| -> [BigUint; 2] {
         let ch_int = BigUint::from_bytes_be(ch);
-        let mask = (BigUint::from(1u8) << 128) - 1u8;
-        let low_128 = &ch_int & &mask;
-        let high_128 = &ch_int >> 128;
-        [low_128, high_128]
-    }
+        let mask = (BigUint::from(1u8) << challenge_split_bits) - 1u8;
+        let low_bits = &ch_int & &mask;
+        let high_bits = &ch_int >> challenge_split_bits;
+        [low_bits, high_bits]
+    };
 
     // Round 0: vk_hash, public_inputs, pairing_point_object, w1, w2, w3
     hasher.update(&vk.vk_hash);
@@ -907,6 +999,10 @@ fn compute_zk_transcript<T: Hasher>(
         hasher.update(pub_input);
     }
 
+    if is_bb4_layout {
+        hasher.update_point(&proof.gemini_masking_poly);
+    }
+
     hasher.update_point(&proof.w1);
     hasher.update_point(&proof.w2);
     hasher.update_point(&proof.w3);
@@ -914,9 +1010,21 @@ fn compute_zk_transcript<T: Hasher>(
     let ch0 = hasher.digest_reset();
     let [eta, eta_two] = split(&ch0);
 
-    hasher.update_bytes(&ch0);
-    let ch0 = hasher.digest_reset();
-    let [eta_three, _] = split(&ch0);
+    let (ch0, eta_two, eta_three) = if is_bb4_layout {
+        let grumpkin_p = BigUint::parse_bytes(
+            b"30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001",
+            16,
+        )
+        .unwrap();
+        let eta_two = (&eta * &eta) % &grumpkin_p;
+        let eta_three = (&eta_two * &eta) % &grumpkin_p;
+        (ch0, eta_two, eta_three)
+    } else {
+        hasher.update_bytes(&ch0);
+        let ch0 = hasher.digest_reset();
+        let [eta_three, _] = split(&ch0);
+        (ch0, eta_two, eta_three)
+    };
 
     // Round 1: ch0, lookup_read_counts, lookup_read_tags, w4
     hasher.update_bytes(&ch0);
@@ -965,6 +1073,9 @@ fn compute_zk_transcript<T: Hasher>(
 
     // Rho challenge
     hasher.update_bytes(&ch4);
+    if is_bb4_layout {
+        hasher.update(&proof.gemini_masking_eval);
+    }
     for i in 0..NUMBER_OF_ENTITIES {
         hasher.update(&proof.sumcheck_evaluations[i]);
     }
@@ -972,8 +1083,10 @@ fn compute_zk_transcript<T: Hasher>(
     hasher.update(&proof.libra_evaluation);
     hasher.update_point(&proof.libra_commitments[1]);
     hasher.update_point(&proof.libra_commitments[2]);
-    hasher.update_point(&proof.gemini_masking_poly);
-    hasher.update(&proof.gemini_masking_eval);
+    if !is_bb4_layout {
+        hasher.update_point(&proof.gemini_masking_poly);
+        hasher.update(&proof.gemini_masking_eval);
+    }
 
     let c5 = hasher.digest_reset();
     let [rho, _] = split(&c5);
